@@ -130,8 +130,8 @@ function extractFields(text) {
   const compact = text.toUpperCase().replace(/[^A-Z0-9]/g, "");
   const gi = compact.indexOf("GSTIN");
   const gstin = gi >= 0 ? compact.slice(gi + 5, gi + 20) : "";
-  const invM = text.toUpperCase().match(/INV-?\s?\d+/);
-  const invNo = invM ? invM[0].replace(/\s/g, "").replace(/^INV(\d)/, "INV-$1") : "";
+  const invM = text.toUpperCase().match(/\bINV-?\s*\d+/);
+  const invNo = invM ? invM[0].replace(/\s+/g, "").replace(/^INV(\d)/, "INV-$1") : "";
   const amounts = [...text.matchAll(/(\d[\d,]*\.\d{2})/g)].map(m => m[1].replace(/,/g, ""));
   // Demo invoice layout: line amounts first, then taxable, tax, total (last three).
   const lines = amounts.length >= 3 ? amounts.slice(0, -3) : amounts;
