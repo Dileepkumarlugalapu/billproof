@@ -4,6 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>BillProof prototype — GST invoice anomaly triage</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%232563eb'/%3E%3Ctext x='32' y='44' font-size='34' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='bold'%3EB%3C/text%3E%3C/svg%3E" />
 <style>
   body{font-family:system-ui,sans-serif;margin:0;padding:16px;background:#0f172a;color:#e2e8f0}
   h1{font-size:20px} h2{font-size:16px;margin-top:24px}
@@ -19,9 +20,9 @@
 </style>
 </head>
 <body>
-<h1>BillProof prototype v0.1</h1>
+<h1>BillProof prototype v0.2</h1>
 <p class="note">GST invoice anomaly triage. Verdicts are <b>anomaly flags for human review</b>, never proof of fraud.
-Fields below stand in for OCR output in this web prototype; the Android Round-2 build uses bundled on-device ML Kit.</p>
+OCR pre-fills the fields below from your photo; check and correct them before running checks. This web build loads its OCR engine from a CDN on first use (needs network once; the invoice image itself is processed in the browser). The offline / airplane-mode design is the planned Android build with bundled on-device ML Kit.</p>
 
 <h2>1. Capture the printed invoice</h2>
 <video id="video" autoplay playsinline muted></video><br/>
