@@ -8,7 +8,7 @@
 
 - `src/billproof/gstin.py` — GSTIN format + mod-36 checksum (GSTN sample algorithm; reference vector `12AAACI1681G1Z0` valid).
 - `src/billproof/checks.py` — deterministic checks: GSTIN, line-sum vs taxable, taxable+tax vs total (₹1 round-off tolerance), duplicate invoice registry. Money is integer paise.
-- `src/billproof/passport.py` — SHA-256 hash-chained passport; `verify_chain()` pinpoints edited records.
+- `src/billproof/passport.py` — SHA-256 hash-chained passport; `verify_chain()` pinpoints edited records. Hashing is **unkeyed**: an editor who recomputes every hash can forge a chain, so publish the head hash as an external anchor (demo shows/copies it and can verify imports against a supplied anchor) — any rewrite then mismatches the anchor.
 - `src/billproof/dataset.py` + `evaluate.py` — seeded synthetic invoices with tamper injections. **Field-level results only** (exact extracted fields; OCR accuracy on real photos is Round-2 on-device work):
 
 ```

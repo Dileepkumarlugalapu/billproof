@@ -55,7 +55,9 @@ OCR pre-fills the fields below from your photo; check and correct them before ru
 <div id="result"></div>
 
 <h2>3. Evidence passport</h2>
-<p class="note">Each run appends a hash-chained record (local SHA-256, canonical sorted-key hashing — same scheme as the Python core). The chain detects edits to your own log; it does not prove a document genuine.</p>
+<p class="note">Each run appends a hash-chained record (local SHA-256, canonical sorted-key hashing — same scheme as the Python core). The chain detects edits to your own log; it does not prove a document genuine. Limitation: hashing is unkeyed, so someone who recomputes every hash could forge a chain — publish the head-hash anchor below somewhere independent (e.g. commit it) so any rewrite mismatches the anchor.</p>
+<p class="note">Current head hash: <code id="headHash">—</code> <button id="copyHead" class="secondary">Copy anchor</button></p>
+<label>Paste an anchor to verify an imported passport against it <input id="anchorInput" placeholder="head hash hex (optional)" /></label>
 <button id="export" class="secondary">Download passport JSON</button>
 <button id="verifyBtn" class="secondary">Verify current passport</button>
 <button id="tamperBtn" class="secondary">Tamper test (edit a copy)</button>
@@ -218,9 +220,10 @@ document.getElementById("check").onclick = async () => {
     line_amounts_paise: lines, taxable_paise: taxable, tax_paise: tax, total_paise: total }, findings };
   record.hash = await sha256Hex(canonicalStringify(record));
   passport.push(record);
+  document.getElementById("headHash").textContent = record.hash;
   document.getElementById("passportOut").textContent = JSON.stringify(passport, null, 2);
 };
-async function verifyPassport(records) {
+async function verifyPassport(records, anchor = "") {
   let prev = "0".repeat(64);
   for (const record of records) {
     const body = { ...record }; delete body.hash;
@@ -229,13 +232,20 @@ async function verifyPassport(records) {
     if (recomputed !== record.hash) return { ok: false, badSeq: record.seq };
     prev = record.hash;
   }
+  const want = (anchor || "").trim().toLowerCase();
+  if (want && records.length && records[records.length - 1].hash !== want) return { ok: false, badSeq: "anchor" };
   return { ok: true, badSeq: null };
 }
 function showVerify(label, r) {
   document.getElementById("verifyOut").textContent = r.ok
-    ? label + ": chain INTACT (" + "records verified)"
-    : label + ": CHAIN INVALID at seq " + r.badSeq;
+    ? label + ": chain INTACT (records verified)"
+    : label + (r.badSeq === "anchor" ? ": ANCHOR MISMATCH (head hash differs from supplied anchor)" : ": CHAIN INVALID at seq " + r.badSeq);
 }
+document.getElementById("copyHead").onclick = async () => {
+  const head = document.getElementById("headHash").textContent;
+  try { await navigator.clipboard.writeText(head); document.getElementById("verifyOut").textContent = "Anchor copied: " + head.slice(0, 16) + "…"; }
+  catch (e) { document.getElementById("verifyOut").textContent = "Copy failed: " + e.message; }
+};
 document.getElementById("verifyBtn").onclick = async () => {
   if (!passport.length) { document.getElementById("verifyOut").textContent = "Run checks first to create passport records."; return; }
   showVerify("Current passport", await verifyPassport(passport));
@@ -250,7 +260,8 @@ document.getElementById("verifyFile").addEventListener("change", async e => {
   const f = e.target.files[0]; if (!f) return;
   try {
     const records = JSON.parse(await f.text());
-    showVerify("Imported passport", await verifyPassport(records));
+    const anchor = document.getElementById("anchorInput").value;
+    showVerify("Imported passport", await verifyPassport(records, anchor));
   } catch (err) { document.getElementById("verifyOut").textContent = "Import failed: " + err.message; }
 });
 document.getElementById("export").onclick = () => {
