@@ -141,6 +141,7 @@ async function ocrImage(src) {
     const T = await loadScript("vendor/tesseract.min.js");
     return await T.recognize(src, "eng", {
       workerPath: "vendor/worker.min.js",
+      workerBlobURL: false,
       corePath: "vendor/core/",
       langPath: "vendor/lang/",
       gzip: true,
