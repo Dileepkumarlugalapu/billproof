@@ -31,6 +31,11 @@ Fields below stand in for OCR output in this web prototype; the Android Round-2 
 <canvas id="canvas" hidden></canvas>
 <img id="photo" class="snapshot" hidden alt="Captured invoice photo" />
 <p class="note" id="camNote">Camera needs a secure context (https or localhost) and permission.</p>
+<label>…or choose an invoice photo<input id="fileInput" type="file" accept="image/*" /></label>
+<button id="runOcr">Read invoice with OCR (Tesseract.js)</button>
+<p class="note" id="ocrNote">First OCR run downloads the browser OCR engine (~few MB) once. Extracted fields below stay editable — human confirms before checks.</p>
+<pre id="ocrRaw" hidden></pre>
+<p class="note">Printable samples (serve from repo root): <a href="../samples/clean-1.png" style="color:#93c5fd">clean-1</a> · <a href="../samples/tampered-total.png" style="color:#93c5fd">tampered-total</a> · <a href="../samples/bad-gstin.png" style="color:#93c5fd">bad-gstin</a></p>
 
 <h2>2. Invoice fields (OCR stand-in) — or load a sample</h2>
 <button class="secondary sample" data-sample="clean">Clean invoice</button>
@@ -86,8 +91,9 @@ document.getElementById("startCam").onclick = async () => {
     video.srcObject = stream; camNote.textContent = "Camera live. Point at the printed invoice, then Capture.";
   } catch (e) { camNote.textContent = "Camera unavailable: " + e.message; }
 };
-async function sha256Hex(text) {
-  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+async function sha256Hex(input) {
+  const bytes = input instanceof Uint8Array ? input : new TextEncoder().encode(input);
+  const buf = await crypto.subtle.digest("SHA-256", bytes);
   return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
 }
 document.getElementById("snap").onclick = async () => {
@@ -99,7 +105,58 @@ document.getElementById("snap").onclick = async () => {
   imageSha = await sha256Hex(url);
   camNote.textContent = "Captured. Image SHA-256 (first 12): " + imageSha.slice(0, 12) + "…";
 };
-document.getElementById("retake").onclick = () => { photo.hidden = true; imageSha = null; };
+document.getElementById("retake").onclick = () => { photo.hidden = true; imageSha = null; capturedImage = null; };
+let capturedImage = null, chosenFile = null;
+document.getElementById("fileInput").addEventListener("change", e => {
+  chosenFile = e.target.files[0] || null;
+  if (chosenFile) { photo.src = URL.createObjectURL(chosenFile); photo.hidden = false; capturedImage = null; }
+});
+document.getElementById("snap").addEventListener("click", () => { capturedImage = photo.src && !photo.hidden ? photo.src : null; });
+
+function loadTesseract() {
+  return new Promise((resolve, reject) => {
+    if (window.Tesseract) return resolve(window.Tesseract);
+    const s = document.createElement("script");
+    s.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+    s.onload = () => resolve(window.Tesseract);
+    s.onerror = () => reject(new Error("OCR engine download failed (needs network on first run)"));
+    document.head.appendChild(s);
+  });
+}
+function extractFields(text) {
+  const gstinM = text.match(/[0-9A-Z]{15}/);
+  const invM = text.match(/Invoice\s*No[:\s]*([A-Z0-9\-]+)/i);
+  const amounts = [...text.matchAll(/(\d[\d,]*\.\d{2})/g)].map(m => m[1].replace(/,/g, ""));
+  // Demo invoice layout: line amounts first, then taxable, tax, total (last three).
+  const lines = amounts.length >= 3 ? amounts.slice(0, -3) : amounts;
+  const [taxable = "", tax = "", total = ""] = amounts.length >= 3 ? amounts.slice(-3) : [];
+  return { gstin: gstinM ? gstinM[0] : "", invNo: invM ? invM[1] : "", lines: lines.join(", "), taxable, tax, total };
+}
+document.getElementById("runOcr").onclick = async () => {
+  const src = capturedImage || chosenFile;
+  const note = document.getElementById("ocrNote");
+  if (!src) { note.textContent = "Capture a photo or choose a file first."; return; }
+  note.textContent = "OCR running…";
+  try {
+    const T = await loadTesseract();
+    const { data } = await T.recognize(src, "eng");
+    const f = extractFields(data.text);
+    document.getElementById("gstin").value = f.gstin;
+    document.getElementById("invNo").value = f.invNo;
+    document.getElementById("lines").value = f.lines;
+    document.getElementById("taxable").value = f.taxable;
+    document.getElementById("tax").value = f.tax;
+    document.getElementById("total").value = f.total;
+    const raw = document.getElementById("ocrRaw");
+    raw.hidden = false;
+    raw.textContent = "OCR confidence " + Math.round(data.confidence) + "%\n" + data.text;
+    note.textContent = "OCR done — check/correct fields, then Run checks.";
+    if (!capturedImage && chosenFile) {
+      const buf = await chosenFile.arrayBuffer();
+      imageSha = await sha256Hex(new Uint8Array(buf));
+    }
+  } catch (e) { note.textContent = "OCR failed: " + e.message; }
+};
 
 // --- Samples + checks (mirror of the Python core; money in paise) ---
 const seenInvoices = new Set();

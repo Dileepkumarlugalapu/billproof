@@ -4,7 +4,7 @@
 **Track:** FinTech and Commerce
 **Round 1 status:** Idea submitted. Prototype build in progress (below); nothing in this repo claims a production app yet.
 
-## Build status — prototype v0.1 (implemented and tested)
+## Build status — prototype v0.2 (implemented and tested)
 
 - `src/billproof/gstin.py` — GSTIN format + mod-36 checksum (GSTN sample algorithm; reference vector `12AAACI1681G1Z0` valid).
 - `src/billproof/checks.py` — deterministic checks: GSTIN, line-sum vs taxable, taxable+tax vs total (₹1 round-off tolerance), duplicate invoice registry. Money is integer paise.
@@ -20,14 +20,15 @@ consistent_tamper      detected 0/200   <- known blind spot, by design documente
 duplicate_invoice      detected 200/200
 ```
 
-- `demo/index.html` — phone-web prototype: live camera capture, sample invoices, same checks in JavaScript (checksum verified against the same reference vectors), passport JSON export. Fields stand in for OCR in this web build; the Android build uses bundled on-device ML Kit.
+- `demo/index.html` — phone-web prototype: live camera capture, sample invoices, same checks in JavaScript (checksum verified against the same reference vectors), passport JSON export.
+- `samples/` — printable generated invoices (`gen_samples.py`, needs Pillow) + browser OCR via Tesseract.js (first run downloads the engine once; extracted fields stay editable for human confirmation). Measured on the 6 generated pristine samples with Node Tesseract.js: GSTIN + invoice number + amount order extracted correctly **6/6** (OCR confidence 86–88%), and OCR→checks end-to-end caught tampered-total, inflated-line and bad-GSTIN while the consistent tamper passed (known blind spot). **This is not messy-photo accuracy** — phone-photo OCR rates remain Round-2 measurement work (Android build uses bundled on-device ML Kit).
 
 Run everything (stdlib only, Python 3.10+):
 
 ```bash
 PYTHONPATH=src python3 -m unittest discover -s tests -v
 PYTHONPATH=src python3 -m billproof.evaluate --seed 7 --n 200
-python3 -m http.server 8765 --directory demo   # then open http://localhost:8765 on the phone browser
+python3 -m http.server 8765                     # repo root; demo at http://localhost:8765/demo/
 ```
 
 Next (Round 2): Android shell (CameraX + bundled ML Kit OCR), on-device photo evaluation with published FP/FN, optional torch-pair spike only if it passes its pre-set detection bar.
