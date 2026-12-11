@@ -33,6 +33,8 @@ python3 -m http.server 8765                     # repo root; demo at http://loca
 
 **Phase 2 lab simulation (OCR on degraded renders, Tesseract.js):** glare/jpeg45/lowlight/perspective 6/6 all-fields; blur+noise 5/6; rotate8 broke token extraction (0/6 GSTIN) until extraction was made label-anchored → GSTIN 6/6, invoice 5/6. Simulations are **not** real photos — real-capture protocol and worksheet: `docs/PHASE2_WORKSHEET.md`, printable sheets: `samples/print.html`.
 
+**Phase 3 hardening (measured):** hard grayscale+threshold preprocessing was tested and **rejected** — OCR all-fields dropped to 0/6 on rotate/lowlight/blur vs 3–6/6 raw, so the demo OCRs the raw capture. Passport now uses canonical sorted-key hashing identical to the Python core (cross-language verified: Python fixture verifies in JS; edits at seq 1 and 2 detected), with in-demo verify / tamper-test / import-verify. Consistent-tamper limitation is shown under every verdict.
+
 Next (Round 2): real phone-photo evaluation (Phase 2 worksheet), Android shell (CameraX + bundled ML Kit OCR) if the artifact requires an APK, optional torch-pair spike only if it passes its pre-set detection bar.
 
 ## Problem — who has it

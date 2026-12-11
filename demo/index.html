@@ -55,8 +55,12 @@ OCR pre-fills the fields below from your photo; check and correct them before ru
 <div id="result"></div>
 
 <h2>3. Evidence passport</h2>
-<p class="note">Each run appends a hash-chained record (local SHA-256). The chain detects edits to your own log; it does not prove a document genuine.</p>
+<p class="note">Each run appends a hash-chained record (local SHA-256, canonical sorted-key hashing — same scheme as the Python core). The chain detects edits to your own log; it does not prove a document genuine.</p>
 <button id="export" class="secondary">Download passport JSON</button>
+<button id="verifyBtn" class="secondary">Verify current passport</button>
+<button id="tamperBtn" class="secondary">Tamper test (edit a copy)</button>
+<label>Verify an exported passport file<input id="verifyFile" type="file" accept="application/json,.json" /></label>
+<p id="verifyOut" class="note">Not verified yet.</p>
 <pre id="passportOut">No passport records yet.</pre>
 
 <script>
@@ -92,6 +96,11 @@ document.getElementById("startCam").onclick = async () => {
     video.srcObject = stream; camNote.textContent = "Camera live. Point at the printed invoice, then Capture.";
   } catch (e) { camNote.textContent = "Camera unavailable: " + e.message; }
 };
+function canonicalStringify(obj) {
+  if (obj === null || typeof obj !== "object") return JSON.stringify(obj);
+  if (Array.isArray(obj)) return "[" + obj.map(canonicalStringify).join(",") + "]";
+  return "{" + Object.keys(obj).sort().map(k => JSON.stringify(k) + ":" + canonicalStringify(obj[k])).join(",") + "}";
+}
 async function sha256Hex(input) {
   const bytes = input instanceof Uint8Array ? input : new TextEncoder().encode(input);
   const buf = await crypto.subtle.digest("SHA-256", bytes);
@@ -200,17 +209,50 @@ document.getElementById("check").onclick = async () => {
   document.getElementById("result").innerHTML =
     '<div class="banner ' + (anomaly ? "bad" : "ok") + '">' +
     (anomaly ? "ANOMALY — review this" : "NO ANOMALY FOUND BY CHECKS") + "</div>" +
-    (anomaly ? "<ul>" + findings.map(f => "<li>" + f + "</li>").join("") + "</ul>"
-             : '<p class="note">Internal checks pass. Note: a fully recomputed consistent fake also passes — that is a known limitation, not a clean bill of health.</p>');
+    (anomaly ? "<ul>" + findings.map(f => "<li>" + f + "</li>").join("") + "</ul>" : "") +
+    '<p class="note">Limitation: a fully recomputed consistent fake also passes internal checks — "no anomaly" is never a clean bill of health.</p>';
 
   const prev = passport.length ? passport[passport.length - 1].hash : "0".repeat(64);
   const record = { seq: passport.length + 1, prev_hash: prev, captured_at: new Date().toISOString(),
     image_sha256: imageSha || "no-camera-capture", invoice: { supplier_gstin: normalize(gstin), invoice_number: invNo,
     line_amounts_paise: lines, taxable_paise: taxable, tax_paise: tax, total_paise: total }, findings };
-  record.hash = await sha256Hex(JSON.stringify(record));
+  record.hash = await sha256Hex(canonicalStringify(record));
   passport.push(record);
   document.getElementById("passportOut").textContent = JSON.stringify(passport, null, 2);
 };
+async function verifyPassport(records) {
+  let prev = "0".repeat(64);
+  for (const record of records) {
+    const body = { ...record }; delete body.hash;
+    if (body.prev_hash !== prev) return { ok: false, badSeq: record.seq };
+    const recomputed = await sha256Hex(canonicalStringify(body));
+    if (recomputed !== record.hash) return { ok: false, badSeq: record.seq };
+    prev = record.hash;
+  }
+  return { ok: true, badSeq: null };
+}
+function showVerify(label, r) {
+  document.getElementById("verifyOut").textContent = r.ok
+    ? label + ": chain INTACT (" + "records verified)"
+    : label + ": CHAIN INVALID at seq " + r.badSeq;
+}
+document.getElementById("verifyBtn").onclick = async () => {
+  if (!passport.length) { document.getElementById("verifyOut").textContent = "Run checks first to create passport records."; return; }
+  showVerify("Current passport", await verifyPassport(passport));
+};
+document.getElementById("tamperBtn").onclick = async () => {
+  if (!passport.length) { document.getElementById("verifyOut").textContent = "Run checks first, then tamper test."; return; }
+  const copy = JSON.parse(JSON.stringify(passport));
+  copy[0].invoice.total_paise += 100;
+  showVerify("Tampered copy (edited total in seq 1)", await verifyPassport(copy));
+};
+document.getElementById("verifyFile").addEventListener("change", async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const records = JSON.parse(await f.text());
+    showVerify("Imported passport", await verifyPassport(records));
+  } catch (err) { document.getElementById("verifyOut").textContent = "Import failed: " + err.message; }
+});
 document.getElementById("export").onclick = () => {
   const blob = new Blob([JSON.stringify(passport, null, 2)], { type: "application/json" });
   const a = document.createElement("a");
