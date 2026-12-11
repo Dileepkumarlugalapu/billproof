@@ -31,7 +31,9 @@ PYTHONPATH=src python3 -m billproof.evaluate --seed 7 --n 200
 python3 -m http.server 8765                     # repo root; demo at http://localhost:8765/demo/
 ```
 
-Next (Round 2): Android shell (CameraX + bundled ML Kit OCR), on-device photo evaluation with published FP/FN, optional torch-pair spike only if it passes its pre-set detection bar.
+**Phase 2 lab simulation (OCR on degraded renders, Tesseract.js):** glare/jpeg45/lowlight/perspective 6/6 all-fields; blur+noise 5/6; rotate8 broke token extraction (0/6 GSTIN) until extraction was made label-anchored → GSTIN 6/6, invoice 5/6. Simulations are **not** real photos — real-capture protocol and worksheet: `docs/PHASE2_WORKSHEET.md`, printable sheets: `samples/print.html`.
+
+Next (Round 2): real phone-photo evaluation (Phase 2 worksheet), Android shell (CameraX + bundled ML Kit OCR) if the artifact requires an APK, optional torch-pair spike only if it passes its pre-set detection bar.
 
 ## Problem — who has it
 

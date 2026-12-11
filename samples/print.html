@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>BillProof printable samples — Phase 2 real-photo test</title>
+<style>
+  body{font-family:system-ui,sans-serif;margin:16px}
+  figure{break-inside:avoid;border:1px solid #999;padding:8px;margin:0 0 24px}
+  img{width:100%} figcaption{font-weight:700;margin-bottom:8px}
+  @media print{body{margin:0} figure{border:0}}
+</style>
+</head>
+<body>
+<h1>BillProof sample invoices — print me (Phase 2)</h1>
+<p>Print at 100% on A4. Photograph each sheet with your phone under the conditions in <code>docs/PHASE2_WORKSHEET.md</code>.</p>
+<figure><figcaption>clean-1 — expect: NO ANOMALY</figcaption><img src="clean-1.png" alt="clean invoice 1" /></figure>
+<figure><figcaption>clean-2 — expect: NO ANOMALY</figcaption><img src="clean-2.png" alt="clean invoice 2" /></figure>
+<figure><figcaption>tampered-total — expect: ANOMALY (total)</figcaption><img src="tampered-total.png" alt="tampered total invoice" /></figure>
+<figure><figcaption>bad-gstin — expect: ANOMALY (GSTIN checksum)</figcaption><img src="bad-gstin.png" alt="bad GSTIN invoice" /></figure>
+<figure><figcaption>inflated-line — expect: ANOMALY (taxable)</figcaption><img src="inflated-line.png" alt="inflated line invoice" /></figure>
+<figure><figcaption>consistent-tamper — expect: NO ANOMALY (documented blind spot)</figcaption><img src="consistent-tamper.png" alt="consistent tamper invoice" /></figure>
+</body>
+</html>

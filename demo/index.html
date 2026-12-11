@@ -125,13 +125,18 @@ function loadTesseract() {
   });
 }
 function extractFields(text) {
-  const gstinM = text.match(/[0-9A-Z]{15}/);
-  const invM = text.match(/Invoice\s*No[:\s]*([A-Z0-9\-]+)/i);
+  // Label-anchored GSTIN: rotation makes OCR insert spaces ("37 AAAPL..."),
+  // which breaks a strict 15-char token match (measured in Phase 2 lab test).
+  const compact = text.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const gi = compact.indexOf("GSTIN");
+  const gstin = gi >= 0 ? compact.slice(gi + 5, gi + 20) : "";
+  const invM = text.toUpperCase().match(/INV-?\d+/);
+  const invNo = invM ? invM[0].replace(/^INV(\d)/, "INV-$1") : "";
   const amounts = [...text.matchAll(/(\d[\d,]*\.\d{2})/g)].map(m => m[1].replace(/,/g, ""));
   // Demo invoice layout: line amounts first, then taxable, tax, total (last three).
   const lines = amounts.length >= 3 ? amounts.slice(0, -3) : amounts;
   const [taxable = "", tax = "", total = ""] = amounts.length >= 3 ? amounts.slice(-3) : [];
-  return { gstin: gstinM ? gstinM[0] : "", invNo: invM ? invM[1] : "", lines: lines.join(", "), taxable, tax, total };
+  return { gstin, invNo, lines: lines.join(", "), taxable, tax, total };
 }
 document.getElementById("runOcr").onclick = async () => {
   const src = capturedImage || chosenFile;
