@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>BillProof prototype — GST invoice anomaly triage</title>
+<style>
+  body{font-family:system-ui,sans-serif;margin:0;padding:16px;background:#0f172a;color:#e2e8f0}
+  h1{font-size:20px} h2{font-size:16px;margin-top:24px}
+  video,img.snapshot{width:100%;max-width:480px;border-radius:12px;background:#000}
+  button{font-size:16px;padding:12px 16px;margin:6px 6px 6px 0;border-radius:10px;border:0;background:#2563eb;color:#fff}
+  button.secondary{background:#334155}
+  label{display:block;margin-top:12px;font-size:14px;color:#cbd5e1}
+  input{width:100%;padding:12px;margin-top:4px;border-radius:8px;border:1px solid #475569;background:#1e293b;color:#fff;font-size:16px;box-sizing:border-box}
+  .banner{padding:14px;border-radius:12px;margin-top:16px;font-weight:700;font-size:17px}
+  .ok{background:#14532d} .bad{background:#7f1d1d}
+  ul{line-height:1.5} .note{font-size:13px;color:#94a3b8;line-height:1.5}
+  pre{background:#1e293b;padding:12px;border-radius:10px;overflow:auto;font-size:12px}
+</style>
+</head>
+<body>
+<h1>BillProof prototype v0.1</h1>
+<p class="note">GST invoice anomaly triage. Verdicts are <b>anomaly flags for human review</b>, never proof of fraud.
+Fields below stand in for OCR output in this web prototype; the Android Round-2 build uses bundled on-device ML Kit.</p>
+
+<h2>1. Capture the printed invoice</h2>
+<video id="video" autoplay playsinline muted></video><br/>
+<button id="startCam">Start camera</button>
+<button id="snap">Capture photo</button>
+<button id="retake" class="secondary">Retake</button>
+<canvas id="canvas" hidden></canvas>
+<img id="photo" class="snapshot" hidden alt="Captured invoice photo" />
+<p class="note" id="camNote">Camera needs a secure context (https or localhost) and permission.</p>
+
+<h2>2. Invoice fields (OCR stand-in) — or load a sample</h2>
+<button class="secondary sample" data-sample="clean">Clean invoice</button>
+<button class="secondary sample" data-sample="tamperedTotal">Tampered total</button>
+<button class="secondary sample" data-sample="badGstin">Bad GSTIN checksum</button>
+<button class="secondary sample" data-sample="consistent">Consistent tamper (known blind spot)</button>
+
+<label>Supplier GSTIN <input id="gstin" value="12AAACI1681G1Z0" /></label>
+<label>Invoice number <input id="invNo" value="INV-0001" /></label>
+<label>Line amounts in rupees, comma-separated <input id="lines" value="1000, 2000" /></label>
+<label>Taxable value (₹) <input id="taxable" value="3000" /></label>
+<label>Tax amount (₹) <input id="tax" value="540" /></label>
+<label>Printed total (₹) <input id="total" value="3540" /></label>
+
+<button id="check">Run checks</button>
+<div id="result"></div>
+
+<h2>3. Evidence passport</h2>
+<p class="note">Each run appends a hash-chained record (local SHA-256). The chain detects edits to your own log; it does not prove a document genuine.</p>
+<button id="export" class="secondary">Download passport JSON</button>
+<pre id="passportOut">No passport records yet.</pre>
+
+<script>
+"use strict";
+// --- GSTIN checksum: GSTN sample algorithm (mod-36, factors 2/1 from the right) ---
+const CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+const GSTIN_RE = /^([0-2][0-9]|[3][0-8])[A-Z]{3}[ABCFGHLJPTK][A-Z]\d{4}[A-Z][A-Z0-9][Z][A-Z0-9]$/;
+const normalize = s => (s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+function checkDigit(first14) {
+  let factor = 2, sum = 0;
+  for (let i = first14.length - 1; i >= 0; i--) {
+    const product = factor * CHARS.indexOf(first14[i]);
+    factor = factor === 2 ? 1 : 2;
+    sum += Math.floor(product / 36) + (product % 36);
+  }
+  return CHARS[(36 - (sum % 36)) % 36];
+}
+function gstinErrors(raw) {
+  const g = normalize(raw);
+  if (g.length !== 15) return ["GSTIN length " + g.length + " != 15"];
+  if (!GSTIN_RE.test(g)) return ["GSTIN format invalid (state/PAN/entity/Z structure)"];
+  const exp = checkDigit(g.slice(0, 14));
+  return g[14] === exp ? [] : ["GSTIN checksum invalid (expected " + exp + ", got " + g[14] + ")"];
+}
+
+// --- Camera capture ---
+const video = document.getElementById("video"), canvas = document.getElementById("canvas"),
+      photo = document.getElementById("photo"), camNote = document.getElementById("camNote");
+let stream = null, imageSha = null;
+document.getElementById("startCam").onclick = async () => {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+    video.srcObject = stream; camNote.textContent = "Camera live. Point at the printed invoice, then Capture.";
+  } catch (e) { camNote.textContent = "Camera unavailable: " + e.message; }
+};
+async function sha256Hex(text) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+document.getElementById("snap").onclick = async () => {
+  if (!stream) { camNote.textContent = "Start the camera first."; return; }
+  canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+  canvas.getContext("2d").drawImage(video, 0, 0);
+  const url = canvas.toDataURL("image/jpeg", 0.85);
+  photo.src = url; photo.hidden = false;
+  imageSha = await sha256Hex(url);
+  camNote.textContent = "Captured. Image SHA-256 (first 12): " + imageSha.slice(0, 12) + "…";
+};
+document.getElementById("retake").onclick = () => { photo.hidden = true; imageSha = null; };
+
+// --- Samples + checks (mirror of the Python core; money in paise) ---
+const seenInvoices = new Set();
+const toPaise = s => Math.round(parseFloat(String(s).replace(/[^0-9.\-]/g, "")) * 100) || 0;
+const SAMPLES = {
+  clean:          { gstin: "12AAACI1681G1Z0", invNo: "INV-0001", lines: "1000, 2000", taxable: "3000", tax: "540", total: "3540" },
+  tamperedTotal:  { gstin: "12AAACI1681G1Z0", invNo: "INV-0002", lines: "1000, 2000", taxable: "3000", tax: "540", total: "35400" },
+  badGstin:       { gstin: "12AAACI1681G1Z1", invNo: "INV-0003", lines: "1000, 2000", taxable: "3000", tax: "540", total: "3540" },
+  consistent:     { gstin: "12AAACI1681G1Z0", invNo: "INV-0004", lines: "1500, 2000", taxable: "3500", tax: "630", total: "4130" },
+};
+document.querySelectorAll(".sample").forEach(btn => btn.onclick = () => {
+  const s = SAMPLES[btn.dataset.sample];
+  for (const k of Object.keys(s)) document.getElementById(k).value = s[k];
+});
+
+const passport = [];
+document.getElementById("check").onclick = async () => {
+  const gstin = document.getElementById("gstin").value;
+  const invNo = document.getElementById("invNo").value.trim();
+  const lines = document.getElementById("lines").value.split(",").map(toPaise);
+  const taxable = toPaise(document.getElementById("taxable").value);
+  const tax = toPaise(document.getElementById("tax").value);
+  const total = toPaise(document.getElementById("total").value);
+  const findings = [];
+  gstinErrors(gstin).forEach(r => findings.push("supplier_gstin: " + r));
+  const linesSum = lines.reduce((a, b) => a + b, 0);
+  if (linesSum !== taxable) findings.push("taxable: line items sum to ₹" + (linesSum / 100) + ", taxable value is ₹" + (taxable / 100));
+  if (Math.abs(total - (taxable + tax)) > 100) findings.push("total: taxable + tax = ₹" + ((taxable + tax) / 100) + ", printed total is ₹" + (total / 100));
+  if (!invNo) findings.push("invoice_number: missing");
+  const dupKey = normalize(gstin) + "|" + invNo.toUpperCase();
+  if (invNo && seenInvoices.has(dupKey)) findings.push("invoice_number: duplicate invoice " + invNo + " for supplier");
+  if (invNo) seenInvoices.add(dupKey);
+
+  const anomaly = findings.length > 0;
+  document.getElementById("result").innerHTML =
+    '<div class="banner ' + (anomaly ? "bad" : "ok") + '">' +
+    (anomaly ? "ANOMALY — review this" : "NO ANOMALY FOUND BY CHECKS") + "</div>" +
+    (anomaly ? "<ul>" + findings.map(f => "<li>" + f + "</li>").join("") + "</ul>"
+             : '<p class="note">Internal checks pass. Note: a fully recomputed consistent fake also passes — that is a known limitation, not a clean bill of health.</p>');
+
+  const prev = passport.length ? passport[passport.length - 1].hash : "0".repeat(64);
+  const record = { seq: passport.length + 1, prev_hash: prev, captured_at: new Date().toISOString(),
+    image_sha256: imageSha || "no-camera-capture", invoice: { supplier_gstin: normalize(gstin), invoice_number: invNo,
+    line_amounts_paise: lines, taxable_paise: taxable, tax_paise: tax, total_paise: total }, findings };
+  record.hash = await sha256Hex(JSON.stringify(record));
+  passport.push(record);
+  document.getElementById("passportOut").textContent = JSON.stringify(passport, null, 2);
+};
+document.getElementById("export").onclick = () => {
+  const blob = new Blob([JSON.stringify(passport, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = "billproof-passport.json"; a.click();
+};
+</script>
+</body>
+</html>

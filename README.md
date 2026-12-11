@@ -2,7 +2,35 @@
 
 **Project name:** BillProof: Camera-First GST Invoice Anomaly Triage for Indian Merchants
 **Track:** FinTech and Commerce
-**Round 1 status:** Idea submission only. No build claimed. All methods below are the team's planned Round 2 approach, stated honestly.
+**Round 1 status:** Idea submitted. Prototype build in progress (below); nothing in this repo claims a production app yet.
+
+## Build status — prototype v0.1 (implemented and tested)
+
+- `src/billproof/gstin.py` — GSTIN format + mod-36 checksum (GSTN sample algorithm; reference vector `12AAACI1681G1Z0` valid).
+- `src/billproof/checks.py` — deterministic checks: GSTIN, line-sum vs taxable, taxable+tax vs total (₹1 round-off tolerance), duplicate invoice registry. Money is integer paise.
+- `src/billproof/passport.py` — SHA-256 hash-chained passport; `verify_chain()` pinpoints edited records.
+- `src/billproof/dataset.py` + `evaluate.py` — seeded synthetic invoices with tamper injections. **Field-level results only** (exact extracted fields; OCR accuracy on real photos is Round-2 on-device work):
+
+```
+clean false positives: 0/200
+edit_total             detected 200/200
+inflate_line_only      detected 200/200
+bad_gstin_checksum     detected 200/200
+consistent_tamper      detected 0/200   <- known blind spot, by design documented
+duplicate_invoice      detected 200/200
+```
+
+- `demo/index.html` — phone-web prototype: live camera capture, sample invoices, same checks in JavaScript (checksum verified against the same reference vectors), passport JSON export. Fields stand in for OCR in this web build; the Android build uses bundled on-device ML Kit.
+
+Run everything (stdlib only, Python 3.10+):
+
+```bash
+PYTHONPATH=src python3 -m unittest discover -s tests -v
+PYTHONPATH=src python3 -m billproof.evaluate --seed 7 --n 200
+python3 -m http.server 8765 --directory demo   # then open http://localhost:8765 on the phone browser
+```
+
+Next (Round 2): Android shell (CameraX + bundled ML Kit OCR), on-device photo evaluation with published FP/FN, optional torch-pair spike only if it passes its pre-set detection bar.
 
 ## Problem — who has it
 
