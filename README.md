@@ -35,6 +35,8 @@ python3 -m http.server 8765                     # repo root; demo at http://loca
 
 **Phase 3 hardening (measured):** hard grayscale+threshold preprocessing was tested and **rejected** — OCR all-fields dropped to 0/6 on rotate/lowlight/blur vs 3–6/6 raw, so the demo OCRs the raw capture. Passport now uses canonical sorted-key hashing identical to the Python core (cross-language verified: Python fixture verifies in JS; edits at seq 1 and 2 detected), with in-demo verify / tamper-test / import-verify. Consistent-tamper limitation is shown under every verdict.
 
+**Pre-Round-2 hardening:** passport + duplicate registry persist in localStorage; OCR engine vendored locally (`demo/vendor/`, 17 MB, Apache-2.0 — see `demo/vendor/NOTICE.md`, CDN fallback only); amount extraction is label-based v2 (pristine samples 6/6 all-fields; rotate8 3/6; unseen internet layouts still fail mapping — human confirmation remains mandatory). Full build plan with decision gates for shortlisting day: `docs/ROUND2_PLAN.md`.
+
 Next (Round 2): real phone-photo evaluation (Phase 2 worksheet), Android shell (CameraX + bundled ML Kit OCR) if the artifact requires an APK, optional torch-pair spike only if it passes its pre-set detection bar.
 
 ## Problem — who has it

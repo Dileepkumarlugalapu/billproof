@@ -22,7 +22,7 @@
 <body>
 <h1>BillProof prototype v0.2</h1>
 <p class="note">GST invoice anomaly triage. Verdicts are <b>anomaly flags for human review</b>, never proof of fraud.
-OCR pre-fills the fields below from your photo; check and correct them before running checks. This web build loads its OCR engine from a CDN on first use (needs network once; the invoice image itself is processed in the browser). The offline / airplane-mode design is the planned Android build with bundled on-device ML Kit.</p>
+OCR pre-fills the fields below from your photo; check and correct them before running checks. This web build loads its OCR engine from vendored files in this repo (demo/vendor, CDN fallback only); the invoice image itself is processed in the browser. The offline / airplane-mode design is the planned Android build with bundled on-device ML Kit.</p>
 
 <h2>1. Capture the printed invoice</h2>
 <video id="video" autoplay playsinline muted></video><br/>
@@ -34,7 +34,7 @@ OCR pre-fills the fields below from your photo; check and correct them before ru
 <p class="note" id="camNote">Camera needs a secure context (https or localhost) and permission.</p>
 <label>…or choose an invoice photo<input id="fileInput" type="file" accept="image/*" /></label>
 <button id="runOcr">Read invoice with OCR (Tesseract.js)</button>
-<p class="note" id="ocrNote">First OCR run downloads the browser OCR engine (~few MB) once. Extracted fields below stay editable — human confirms before checks.</p>
+<p class="note" id="ocrNote">OCR engine is vendored in this repo (demo/vendor) and loads locally first; CDN is fallback only. Extracted fields below stay editable — human confirms before checks.</p>
 <pre id="ocrRaw" hidden></pre>
 <p class="note">Printable samples (serve from repo root): <a href="../samples/clean-1.png" style="color:#93c5fd">clean-1</a> · <a href="../samples/tampered-total.png" style="color:#93c5fd">tampered-total</a> · <a href="../samples/bad-gstin.png" style="color:#93c5fd">bad-gstin</a></p>
 
@@ -125,15 +125,30 @@ document.getElementById("fileInput").addEventListener("change", e => {
 });
 document.getElementById("snap").addEventListener("click", () => { capturedImage = photo.src && !photo.hidden ? photo.src : null; });
 
-function loadTesseract() {
+function loadScript(src) {
   return new Promise((resolve, reject) => {
-    if (window.Tesseract) return resolve(window.Tesseract);
     const s = document.createElement("script");
-    s.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+    s.src = src;
     s.onload = () => resolve(window.Tesseract);
-    s.onerror = () => reject(new Error("OCR engine download failed (needs network on first run)"));
+    s.onerror = () => reject(new Error("OCR script load failed: " + src));
     document.head.appendChild(s);
   });
+}
+// Local-first: engine vendored in demo/vendor (17 MB incl. language data).
+// CDN is fallback only if local files fail to load/run.
+async function ocrImage(src) {
+  try {
+    const T = await loadScript("vendor/tesseract.min.js");
+    return await T.recognize(src, "eng", {
+      workerPath: "vendor/worker.min.js",
+      corePath: "vendor/core/",
+      langPath: "vendor/lang/",
+      gzip: true,
+    });
+  } catch (e1) {
+    const T = await loadScript("https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js");
+    return await T.recognize(src, "eng");
+  }
 }
 function extractFields(text) {
   // Label-anchored GSTIN: rotation makes OCR insert spaces ("37 AAAPL..."),
@@ -143,10 +158,48 @@ function extractFields(text) {
   const gstin = gi >= 0 ? compact.slice(gi + 5, gi + 20) : "";
   const invM = text.toUpperCase().match(/\bINV-?\s*\d+/);
   const invNo = invM ? invM[0].replace(/\s+/g, "").replace(/^INV(\d)/, "INV-$1") : "";
-  const amounts = [...text.matchAll(/(\d[\d,]*\.\d{2})/g)].map(m => m[1].replace(/,/g, ""));
-  // Demo invoice layout: line amounts first, then taxable, tax, total (last three).
-  const lines = amounts.length >= 3 ? amounts.slice(0, -3) : amounts;
-  const [taxable = "", tax = "", total = ""] = amounts.length >= 3 ? amounts.slice(-3) : [];
+  const matches = [...text.matchAll(/(\d[\d,]*\.\d{2})/g)].map(m => ({ value: m[1].replace(/,/g, ""), index: m.index }));
+  const amounts = matches.map(m => m.value);
+  // v2: amounts by nearest label (Taxable / GST / Total appear on summary lines);
+  // fall back to order (lines..., taxable, tax, total) when labels are absent.
+  // Internet-layout test showed fixed order alone breaks on unseen layouts.
+  const byLabel = new Set();
+  const labeled = labelRe => {
+    for (const line of text.split("\n")) {
+      if (!labelRe.test(line)) continue;
+      const m = line.match(/(\d[\d,]*\.\d{2})/);
+      if (m) { byLabel.add(m[1].replace(/,/g, "")); return m[1].replace(/,/g, ""); }
+    }
+    return "";
+  };
+  let taxable = labeled(/taxable/i);
+  let total = "";
+  for (const line of text.split("\n")) {
+    if (/total/i.test(line)) { const m = line.match(/(\d[\d,]*\.\d{2})/); if (m) total = m[1].replace(/,/g, ""); }
+  }
+  if (total) byLabel.add(total);
+  let tax = "";
+  for (const line of text.split("\n")) {
+    if (/taxable/i.test(line)) continue;
+    if (/\b(GST|CGST|SGST|IGST|VAT)\b/i.test(line) || /\btax\b(?!able)/i.test(line)) {
+      const m = line.match(/(\d[\d,]*\.\d{2})/);
+      if (m) { tax = m[1].replace(/,/g, ""); break; }
+    }
+  }
+  if (tax) byLabel.add(tax);
+  let lines;
+  if (taxable && tax && total) {
+    const rest = []; const used = new Set();
+    for (const a of amounts) {
+      const key = a + "@" + used.size;
+      if (byLabel.has(a) && !used.has(a)) { used.add(a); continue; }
+      rest.push(a);
+    }
+    lines = rest;
+  } else {
+    lines = amounts.length >= 3 ? amounts.slice(0, -3) : amounts;
+    [taxable = "", tax = "", total = ""] = amounts.length >= 3 ? amounts.slice(-3) : [];
+  }
   return { gstin, invNo, lines: lines.join(", "), taxable, tax, total };
 }
 document.getElementById("runOcr").onclick = async () => {
@@ -155,8 +208,7 @@ document.getElementById("runOcr").onclick = async () => {
   if (!src) { note.textContent = "Capture a photo or choose a file first."; return; }
   note.textContent = "OCR running…";
   try {
-    const T = await loadTesseract();
-    const { data } = await T.recognize(src, "eng");
+    const { data } = await ocrImage(src);
     const f = extractFields(data.text);
     document.getElementById("gstin").value = f.gstin;
     document.getElementById("invNo").value = f.invNo;
@@ -176,7 +228,10 @@ document.getElementById("runOcr").onclick = async () => {
 };
 
 // --- Samples + checks (mirror of the Python core; money in paise) ---
-const seenInvoices = new Set();
+function loadJSON(key, fallback) {
+  try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; } catch (e) { return fallback; }
+}
+const seenInvoices = new Set(loadJSON("billproof.seen.v1", []));
 const toPaise = s => Math.round(parseFloat(String(s).replace(/[^0-9.\-]/g, "")) * 100) || 0;
 const SAMPLES = {
   clean:          { gstin: "12AAACI1681G1Z0", invNo: "INV-0001", lines: "1000, 2000", taxable: "3000", tax: "540", total: "3540" },
@@ -189,7 +244,17 @@ document.querySelectorAll(".sample").forEach(btn => btn.onclick = () => {
   for (const k of Object.keys(s)) document.getElementById(k).value = s[k];
 });
 
-const passport = [];
+let passport = loadJSON("billproof.passport.v1", []);
+function saveState() {
+  try {
+    localStorage.setItem("billproof.passport.v1", JSON.stringify(passport));
+    localStorage.setItem("billproof.seen.v1", JSON.stringify([...seenInvoices]));
+  } catch (e) { /* storage unavailable (private mode/quota): demo still works in-memory */ }
+}
+if (passport.length) {
+  document.getElementById("passportOut").textContent = JSON.stringify(passport, null, 2);
+  document.getElementById("headHash").textContent = passport[passport.length - 1].hash;
+}
 document.getElementById("check").onclick = async () => {
   const gstin = document.getElementById("gstin").value;
   const invNo = document.getElementById("invNo").value.trim();
@@ -220,6 +285,7 @@ document.getElementById("check").onclick = async () => {
     line_amounts_paise: lines, taxable_paise: taxable, tax_paise: tax, total_paise: total }, findings };
   record.hash = await sha256Hex(canonicalStringify(record));
   passport.push(record);
+  saveState();
   document.getElementById("headHash").textContent = record.hash;
   document.getElementById("passportOut").textContent = JSON.stringify(passport, null, 2);
 };
